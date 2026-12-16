@@ -6,10 +6,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import DucoBoxConfigEntry
+from .co2_control import CO2_LEVELS, Co2Controller
 from .coordinator import DucoBoxCoordinator, DucoBoxOptionsCoordinator
 from .entity import DucoBoxEntity
 from .models import DucoBoxNode
@@ -50,6 +53,10 @@ async def async_setup_entry(
         if options_coordinator.data.get(node.node_id)
     ]
     async_add_entities(entities)
+    async_add_entities(
+        DucoBoxCo2LevelSelect(coordinator, coordinator.data[node_id], controller)
+        for node_id, controller in coordinator.co2_controllers.items()
+    )
 
 
 class DucoBoxSelectEntity(DucoBoxEntity, SelectEntity):
@@ -91,3 +98,41 @@ class DucoBoxSelectEntity(DucoBoxEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         """Change the selected option."""
         await self.entity_description.select_fn(self.coordinator, self._node_id, option)
+
+
+class DucoBoxCo2LevelSelect(DucoBoxEntity, SelectEntity, RestoreEntity):
+    """Level a valve gets when its CO2 stays above the limit."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = CO2_LEVELS
+    _attr_translation_key = "co2_level"
+
+    def __init__(
+        self,
+        coordinator: DucoBoxCoordinator,
+        node: DucoBoxNode,
+        controller: Co2Controller,
+    ) -> None:
+        """Initialize the level."""
+        super().__init__(coordinator, node)
+        self._controller = controller
+        self._attr_unique_id = (
+            f"{coordinator.config_entry.entry_id}_{node.node_id}_co2_level"
+        )
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last level."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None and last_state.state in CO2_LEVELS:
+            self._controller.level = last_state.state
+
+    @property
+    def current_option(self) -> str:
+        """Return the level."""
+        return self._controller.level
+
+    async def async_select_option(self, option: str) -> None:
+        """Change the level; a running level keeps going until it ends."""
+        self._controller.level = option
+        self.async_write_ha_state()
