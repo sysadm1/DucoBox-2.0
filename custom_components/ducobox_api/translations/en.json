@@ -51,6 +51,9 @@
             },
             "auto_reboot_time": {
                 "name": "Automatic Reboot Time"
+            },
+            "co2_limit": {
+                "name": "CO2 Limit"
             }
         },
         "fan": {
@@ -61,6 +64,9 @@
         "select": {
             "ventilation_state": {
                 "name": "Ventilation State"
+            },
+            "co2_level": {
+                "name": "CO2 Limit Level"
             }
         },
         "sensor": {
@@ -171,6 +177,11 @@
             },
             "weather_wind_speed": {
                 "name": "Wind Speed"
+            }
+        },
+        "switch": {
+            "co2_control": {
+                "name": "CO2 Limit Control"
             }
         }
     }
