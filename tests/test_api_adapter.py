@@ -259,3 +259,24 @@ def test_patches_only_requested_nested_config_value(
             {"data": {"Name": {"Val": "Toilet"}}},
         )
     ]
+
+
+def test_node_without_a_mode_reports_none(
+    api_client: tuple[DucoConnectivityBoardApi, FakeDucoPy],
+) -> None:
+    """Battery controls report "-", which is not a valid mode option."""
+    api, client = api_client
+    client.responses[("GET", "/info/nodes")] = {
+        "Nodes": [
+            {
+                "Node": 6,
+                "General": {"Type": {"Val": "UCBAT"}, "Parent": {"Val": 4}},
+                "Ventilation": {"State": {"Val": "AUTO"}, "Mode": {"Val": "-"}},
+            }
+        ]
+    }
+
+    nodes = asyncio.run(api.async_get_nodes())
+
+    assert nodes[0].mode is None
+    assert nodes[0].state == "AUTO"

@@ -38,6 +38,11 @@ def _get_required(data: Any, *keys: str) -> Any:
     return value
 
 
+def _as_mode(value: Any) -> str | None:
+    """Return the ventilation mode; nodes without one (UCBAT) report "-"."""
+    return value if isinstance(value, str) and value != "-" else None
+
+
 def _as_int(value: Any) -> int | None:
     """Return an integer value, ignoring booleans and other types."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -248,7 +253,7 @@ class DucoConnectivityBoardApi:
                     state=_get(ventilation, "State", "Val"),
                     time_state_remain=_get(ventilation, "TimeStateRemain", "Val"),
                     time_state_end=_get(ventilation, "TimeStateEnd", "Val"),
-                    mode=_get(ventilation, "Mode", "Val"),
+                    mode=_as_mode(_get(ventilation, "Mode", "Val")),
                     flow_lvl_tgt=_get(ventilation, "FlowLvlTgt", "Val"),
                     rh=_get(sensor, "Rh", "Val"),
                     iaq_rh=_get(sensor, "IaqRh", "Val"),

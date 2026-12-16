@@ -99,6 +99,14 @@ VENTILATION_SENSORS: list[DucoBoxSensorEntityDescription] = [
     ),
 ]
 
+# Battery controls mirror the state of their valve, but report neither a mode
+# nor a target flow level.
+UCBAT_VENTILATION_SENSORS = [
+    description
+    for description in VENTILATION_SENSORS
+    if description.key not in {"mode", "flow_lvl_tgt"}
+]
+
 CO2_SENSORS: list[DucoBoxSensorEntityDescription] = [
     DucoBoxSensorEntityDescription(
         key="co2",
@@ -163,8 +171,8 @@ VOC_SENSORS: list[DucoBoxSensorEntityDescription] = [
     ),
 ]
 
-# DucoBox Energy only; None (shown as unknown) on models without heat
-# recovery, such as the Focus this integration was verified against.
+# DucoBox Energy only. Models without heat recovery, such as the Focus this
+# integration was verified against, don't report these, so no entity is made.
 BOX_HEAT_RECOVERY_SENSORS: list[DucoBoxSensorEntityDescription] = [
     DucoBoxSensorEntityDescription(
         key="temp_oda",
@@ -246,8 +254,7 @@ BOARD_STATUS_SENSORS: list[DucoBoxBoardStatusSensorEntityDescription] = [
         value_fn=lambda status: status.ventilation_diag_status,
     ),
     # The Filter/VentCool/SunCtrl subsystems only report a status when the
-    # box has that feature (e.g. a bypass or sun-control setup); unknown
-    # otherwise.
+    # box has that feature (e.g. a bypass or sun-control setup).
     DucoBoxBoardStatusSensorEntityDescription(
         key="filter_diag_status",
         translation_key="filter_diag_status",
@@ -272,8 +279,7 @@ BOARD_STATUS_SENSORS: list[DucoBoxBoardStatusSensorEntityDescription] = [
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda status: status.suncontrol_diag_status,
     ),
-    # The following require a DUCO weather station accessory; None (shown
-    # as unknown) without one.
+    # The following require a DUCO weather station accessory.
     DucoBoxBoardStatusSensorEntityDescription(
         key="weather_temp_outside",
         translation_key="weather_temp_outside",
@@ -334,6 +340,22 @@ BOARD_STATUS_SENSORS: list[DucoBoxBoardStatusSensorEntityDescription] = [
     ),
 ]
 
+# Values that depend on the box model or on accessories. These only get an
+# entity when the board reports a value at setup; reload the integration after
+# adding an accessory.
+OPTIONAL_SENSOR_KEYS = {
+    description.key for description in BOX_HEAT_RECOVERY_SENSORS
+} | {
+    "filter_diag_status",
+    "ventcool_diag_status",
+    "suncontrol_diag_status",
+    "weather_temp_outside",
+    "weather_wind_speed",
+    "weather_irradiance_south",
+    "weather_irradiance_east",
+    "weather_irradiance_west",
+}
+
 SENSORS_BY_NODE_TYPE: dict[str, list[DucoBoxSensorEntityDescription]] = {
     DUCOBOX_NODE_TYPE_BOX: [
         *VENTILATION_SENSORS,
@@ -343,7 +365,7 @@ SENSORS_BY_NODE_TYPE: dict[str, list[DucoBoxSensorEntityDescription]] = {
     DUCOBOX_NODE_TYPE_BSCO2: [*CO2_SENSORS, *NETWORKTYPE_SENSORS],
     DUCOBOX_NODE_TYPE_BSRH: [*RH_SENSORS, *NETWORKTYPE_SENSORS],
     DUCOBOX_NODE_TYPE_BSVOC: [*VOC_SENSORS, *NETWORKTYPE_SENSORS],
-    DUCOBOX_NODE_TYPE_UCBAT: [*VENTILATION_SENSORS, *NETWORKTYPE_SENSORS],
+    DUCOBOX_NODE_TYPE_UCBAT: [*UCBAT_VENTILATION_SENSORS, *NETWORKTYPE_SENSORS],
     DUCOBOX_NODE_TYPE_UCCO2: [*CO2_SENSORS, *NETWORKTYPE_SENSORS],
     DUCOBOX_NODE_TYPE_UCRH: [*RH_SENSORS, *NETWORKTYPE_SENSORS],
     DUCOBOX_NODE_TYPE_UCVOC: [*VOC_SENSORS, *NETWORKTYPE_SENSORS],
@@ -385,6 +407,8 @@ async def async_setup_entry(
         DucoBoxSensorEntity(coordinator, options_coordinator, node, sensor_description)
         for node in coordinator.data.values()
         for sensor_description in SENSORS_BY_NODE_TYPE.get(node.node_type, [])
+        if sensor_description.key not in OPTIONAL_SENSOR_KEYS
+        or sensor_description.value_fn(node) is not None
     ]
 
     box = next(
@@ -401,6 +425,8 @@ async def async_setup_entry(
                 coordinator, options_coordinator, box, description
             )
             for description in BOARD_STATUS_SENSORS
+            if description.key not in OPTIONAL_SENSOR_KEYS
+            or description.value_fn(options_coordinator.board_status) is not None
         )
 
     async_add_entities(entities)

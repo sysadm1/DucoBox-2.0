@@ -41,7 +41,7 @@ BOARD_BINARY_SENSORS: tuple[DucoBoxBinarySensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda status: status.cloud_allow_remote,
     ),
-    # Requires a DUCO weather station accessory; unknown without one.
+    # Requires a DUCO weather station accessory; not created without one.
     DucoBoxBinarySensorEntityDescription(
         key="weather_precipitation",
         translation_key="weather_precipitation",
@@ -72,6 +72,8 @@ async def async_setup_entry(
     async_add_entities(
         DucoBoxBinarySensorEntity(coordinator, options_coordinator, box, description)
         for description in BOARD_BINARY_SENSORS
+        if description.key != "weather_precipitation"
+        or description.value_fn(options_coordinator.board_status) is not None
     )
 
 
