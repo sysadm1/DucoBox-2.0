@@ -17,11 +17,11 @@ The following table lists entities supported by this integration for each node t
 | Entity | Type | BOX | BSCO2 | BSRH | BSVOC | UCBAT | UCCO2 | UCRH | UCVOC | VLV | VLVCO2 | VLVCO2RH | VLVRH | VLVVOC |
 |---:|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | Ventilation | Fan | ✓ | | | | | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Ventilation Mode | Sensor | ✓ | | | | ✓ | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Ventilation Mode | Sensor | ✓ | | | | | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Ventilation State | Sensor | ✓ | | | | ✓ | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Ventilation State End Time | Sensor | ✓ | | | | ✓ | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Ventilation State Remaining Time | Sensor | ✓ | | | | ✓ | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Target Flow Level | Sensor | ✓ | | | | ✓ | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Target Flow Level | Sensor | ✓ | | | | | | | | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Relative Humidity | Sensor | | | ✓ | | | | ✓ | | | | ✓ | ✓ | |
 | Relative Humidity Air Quality Index | Sensor | | | ✓ | | | | ✓ | | | | ✓ | ✓ | |
 | CO2 | Sensor | | ✓ | | | | ✓ | | | | ✓ | ✓ | | |
@@ -42,11 +42,11 @@ The following table lists entities supported by this integration for each node t
 
 † VOC support follows the same `Sensor.Voc`/`Sensor.IaqVoc` naming convention as the confirmed CO2/RH fields, and BSVOC/UCVOC/VLVVOC are all documented node types in DUCO's official `DucoDevice API` v2.5 spec (the local Connectivity Board API, more authoritative than the cloud spec for this integration), but no VOC-sensor hardware was available to verify any of this against a real board. If you have one and it doesn't show up, [open an issue](https://github.com/sysadm1/DucoBox-2.0/issues) with its raw `/info/nodes` response.
 
-‡ Heat-recovery-only values (e.g. DucoBox Energy). They read as unknown on models without heat recovery, such as the Focus this integration is primarily verified against. Any writable, ranged configuration value the box advertises for the bypass/supply-temperature targets documented for DucoBox Energy is already covered generically by the `number` entities described below, without needing a model-specific code path.
+‡ Heat-recovery-only values (e.g. DucoBox Energy). No entities are created on models without heat recovery, such as the Focus this integration is primarily verified against. Any writable, ranged configuration value the box advertises for the bypass/supply-temperature targets documented for DucoBox Energy is already covered generically by the `number` entities described below, without needing a model-specific code path.
 
-§ Requires a DUCO weather station accessory attached to the box; read as unknown without one. Verified against DUCO's official API schema, but not against real weather-station hardware. If something looks off, [open an issue](https://github.com/sysadm1/DucoBox-2.0/issues).
+§ Requires a DUCO weather station accessory attached to the box; no entities are created without one, and the integration must be reloaded after adding one. Verified against DUCO's official API schema, but not against real weather-station hardware. If something looks off, [open an issue](https://github.com/sysadm1/DucoBox-2.0/issues).
 
-¶ Four separate sensors, one per `Diag.SubSystems` entry: Ventilation, Filter, VentCool (ventilative cooling) and SunCtrl (sun control). Only Ventilation is populated on every tested box; the other three require that specific feature and read as unknown otherwise. Note that DUCO's cloud OpenAPI spec documents this list's key as `SubSystem`, but the Connectivity Board's real local response uses `Component` instead; this integration accepts either.
+¶ Four separate sensors, one per `Diag.SubSystems` entry: Ventilation, Filter, VentCool (ventilative cooling) and SunCtrl (sun control). Only Ventilation is populated on every tested box; the other three require that specific feature and are not created otherwise. Note that DUCO's cloud OpenAPI spec documents this list's key as `SubSystem`, but the Connectivity Board's real local response uses `Component` instead; this integration accepts either.
 
 DUCO's `DucoDevice API` v2.5 spec also documents dozens of other node types (IAV/EAV valve families, digital I/O, motor relays, Perilex, etc.) and zone-level endpoints (`/info/zones`, `/config/zones`) that this integration does not yet support. These weren't added speculatively since their exact data shape and behavior isn't confirmed against real hardware; [open an issue](https://github.com/sysadm1/DucoBox-2.0/issues) if you have one of these and want support added.
 
