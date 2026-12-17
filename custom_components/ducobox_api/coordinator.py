@@ -15,7 +15,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import DucoConnectivityBoardApi, DucoConnectivityBoardApiError
-from .co2_control import RESERVED_WRITES, Co2Controller
+from .co2_control import LIMIT_KINDS, RESERVED_WRITES, LimitController, LimitKind
 from .models import DucoBoardStatus, DucoBoxInfo, DucoBoxNode, DucoNumericSetting
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +33,15 @@ class DucoBoxRuntimeData:
 
 
 type DucoBoxConfigEntry = ConfigEntry[DucoBoxRuntimeData]
+
+
+@dataclass(frozen=True)
+class GuardedLimit:
+    """A limit guarded on one node."""
+
+    node_id: int
+    kind: LimitKind
+    controller: LimitController
 
 
 class DucoBoxCoordinator(DataUpdateCoordinator[dict[int, DucoBoxNode]]):
@@ -62,7 +71,7 @@ class DucoBoxCoordinator(DataUpdateCoordinator[dict[int, DucoBoxNode]]):
         self._options_coordinator = options_coordinator
         self._write_lock = asyncio.Lock()
         self._last_write_at = 0.0
-        self.co2_controllers: dict[int, Co2Controller] = {}
+        self.limits: list[GuardedLimit] = []
 
     async def _async_wait_for_write_slot(self) -> None:
         """Respect DUCO's minimum interval between writes."""
@@ -82,13 +91,18 @@ class DucoBoxCoordinator(DataUpdateCoordinator[dict[int, DucoBoxNode]]):
 
     @callback
     def async_setup_co2_control(self) -> None:
-        """Guard a CO2 limit on every valve that has a CO2 sensor."""
-        self.co2_controllers = {
-            node.node_id: Co2Controller()
+        """Guard a CO2 or humidity limit on every valve with such a sensor."""
+        self.limits = [
+            GuardedLimit(
+                node.node_id,
+                kind,
+                LimitController(limit=kind.default, hysteresis=kind.hysteresis),
+            )
             for node in self.data.values()
-            if node.co2 is not None
-            and "MAN3" in (self._options_coordinator.data.get(node.node_id) or [])
-        }
+            if "MAN3" in (self._options_coordinator.data.get(node.node_id) or [])
+            for kind in LIMIT_KINDS
+            if kind.reading(node) is not None
+        ]
         # Data updates only reach listeners when something changed, but the
         # controllers also depend on time, so they get their own timer.
         self.config_entry.async_on_unload(
@@ -98,28 +112,40 @@ class DucoBoxCoordinator(DataUpdateCoordinator[dict[int, DucoBoxNode]]):
         )
 
     async def _async_run_co2_control(self, _now: datetime) -> None:
-        """Request a higher level for valves whose CO2 stays above the limit."""
+        """Request a higher level for valves whose reading stays above a limit."""
         if not self.last_update_success:
             return
         status = self._options_coordinator.board_status
         writes = None if status is None else status.api_writes_remaining
         if writes is not None and writes <= RESERVED_WRITES:
             return
-        for node_id, controller in self.co2_controllers.items():
-            node = self.data.get(node_id)
+        for guarded in self.limits:
+            node = self.data.get(guarded.node_id)
             if node is None:
                 continue
-            level = controller.decide(
-                node.state, node.time_state_remain, node.co2, self.hass.loop.time()
+            value = guarded.kind.reading(node)
+            level = guarded.controller.decide(
+                node.state, node.time_state_remain, value, self.hass.loop.time()
             )
             if level is None:
                 continue
-            _LOGGER.debug("CO2 on node %s is %s ppm: %s", node_id, node.co2, level)
+            _LOGGER.debug(
+                "%s on node %s is %s: %s",
+                guarded.kind.key,
+                guarded.node_id,
+                value,
+                level,
+            )
             try:
-                await self.async_set_ventilation_state(node_id, level)
+                await self.async_set_ventilation_state(guarded.node_id, level)
             except HomeAssistantError as err:
                 # The controller retries once the request has had time to settle.
-                _LOGGER.warning("CO2 control could not set node %s: %s", node_id, err)
+                _LOGGER.warning(
+                    "%s limit could not set node %s: %s",
+                    guarded.kind.key,
+                    guarded.node_id,
+                    err,
+                )
 
     async def _async_update_data(self) -> dict[int, DucoBoxNode]:
         """Update the data."""
@@ -166,7 +192,9 @@ class DucoBoxCoordinator(DataUpdateCoordinator[dict[int, DucoBoxNode]]):
         try:
             async with self._write_lock:
                 await self._async_wait_for_write_slot()
-                await self.api.async_execute_action(action, node_id=node_id, value=value)
+                await self.api.async_execute_action(
+                    action, node_id=node_id, value=value
+                )
             await self.async_request_refresh()
         except ClientError as err:
             target = "box" if node_id is None else f"node {node_id}"

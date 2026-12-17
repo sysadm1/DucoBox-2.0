@@ -54,6 +54,9 @@
             },
             "co2_limit": {
                 "name": "CO2 Limit"
+            },
+            "humidity_limit": {
+                "name": "Humidity Limit"
             }
         },
         "fan": {
@@ -67,6 +70,9 @@
             },
             "co2_level": {
                 "name": "CO2 Limit Level"
+            },
+            "humidity_level": {
+                "name": "Humidity Limit Level"
             }
         },
         "sensor": {
@@ -182,6 +188,9 @@
         "switch": {
             "co2_control": {
                 "name": "CO2 Limit Control"
+            },
+            "humidity_control": {
+                "name": "Humidity Limit Control"
             }
         }
     }

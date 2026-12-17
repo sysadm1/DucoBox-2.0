@@ -12,8 +12,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import DucoBoxConfigEntry
-from .co2_control import CO2_LEVELS, Co2Controller
-from .coordinator import DucoBoxCoordinator, DucoBoxOptionsCoordinator
+from .co2_control import LIMIT_LEVELS
+from .coordinator import DucoBoxCoordinator, DucoBoxOptionsCoordinator, GuardedLimit
 from .entity import DucoBoxEntity
 from .models import DucoBoxNode
 
@@ -54,8 +54,8 @@ async def async_setup_entry(
     ]
     async_add_entities(entities)
     async_add_entities(
-        DucoBoxCo2LevelSelect(coordinator, coordinator.data[node_id], controller)
-        for node_id, controller in coordinator.co2_controllers.items()
+        DucoBoxLevelSelect(coordinator, coordinator.data[g.node_id], g)
+        for g in coordinator.limits
     )
 
 
@@ -100,31 +100,32 @@ class DucoBoxSelectEntity(DucoBoxEntity, SelectEntity):
         await self.entity_description.select_fn(self.coordinator, self._node_id, option)
 
 
-class DucoBoxCo2LevelSelect(DucoBoxEntity, SelectEntity, RestoreEntity):
-    """Level a valve gets when its CO2 stays above the limit."""
+class DucoBoxLevelSelect(DucoBoxEntity, SelectEntity, RestoreEntity):
+    """Level a valve gets when its reading stays above the limit."""
 
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_options = CO2_LEVELS
-    _attr_translation_key = "co2_level"
+    _attr_options = LIMIT_LEVELS
 
     def __init__(
         self,
         coordinator: DucoBoxCoordinator,
         node: DucoBoxNode,
-        controller: Co2Controller,
+        guarded: GuardedLimit,
     ) -> None:
         """Initialize the level."""
         super().__init__(coordinator, node)
-        self._controller = controller
+        self._controller = guarded.controller
+        key = guarded.kind.key
+        self._attr_translation_key = f"{key}_level"
         self._attr_unique_id = (
-            f"{coordinator.config_entry.entry_id}_{node.node_id}_co2_level"
+            f"{coordinator.config_entry.entry_id}_{node.node_id}_{key}_level"
         )
 
     async def async_added_to_hass(self) -> None:
         """Restore the last level."""
         await super().async_added_to_hass()
         last_state = await self.async_get_last_state()
-        if last_state is not None and last_state.state in CO2_LEVELS:
+        if last_state is not None and last_state.state in LIMIT_LEVELS:
             self._controller.level = last_state.state
 
     @property

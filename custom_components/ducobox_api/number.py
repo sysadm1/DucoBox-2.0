@@ -8,18 +8,13 @@ from homeassistant.components.number import (
     NumberMode,
     RestoreNumber,
 )
-from homeassistant.const import (
-    CONCENTRATION_PARTS_PER_MILLION,
-    EntityCategory,
-    UnitOfTime,
-)
+from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DucoBoxConfigEntry
-from .co2_control import LIMIT_STEP, MAX_LIMIT, MIN_LIMIT, Co2Controller
 from .const import DUCOBOX_NODE_TYPE_BOX
-from .coordinator import DucoBoxCoordinator, DucoBoxOptionsCoordinator
+from .coordinator import DucoBoxCoordinator, DucoBoxOptionsCoordinator, GuardedLimit
 from .entity import DucoBoxEntity
 from .models import DucoBoxNode, DucoNumericSetting
 
@@ -96,8 +91,8 @@ async def async_setup_entry(
         )
     async_add_entities(entities)
     async_add_entities(
-        DucoBoxCo2LimitNumber(coordinator, coordinator.data[node_id], controller)
-        for node_id, controller in coordinator.co2_controllers.items()
+        DucoBoxLimitNumber(coordinator, coordinator.data[g.node_id], g)
+        for g in coordinator.limits
     )
 
 
@@ -169,29 +164,30 @@ class DucoBoxNumberEntity(DucoBoxEntity, NumberEntity):
         await self._options_coordinator.async_request_refresh()
 
 
-class DucoBoxCo2LimitNumber(DucoBoxEntity, RestoreNumber):
-    """CO2 limit of one valve, guarded by Home Assistant."""
+class DucoBoxLimitNumber(DucoBoxEntity, RestoreNumber):
+    """CO2 or humidity limit of one valve, guarded by Home Assistant."""
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
-    _attr_native_max_value = MAX_LIMIT
-    _attr_native_min_value = MIN_LIMIT
-    _attr_native_step = LIMIT_STEP
-    _attr_native_unit_of_measurement = CONCENTRATION_PARTS_PER_MILLION
-    _attr_translation_key = "co2_limit"
 
     def __init__(
         self,
         coordinator: DucoBoxCoordinator,
         node: DucoBoxNode,
-        controller: Co2Controller,
+        guarded: GuardedLimit,
     ) -> None:
         """Initialize the limit."""
         super().__init__(coordinator, node)
-        self._controller = controller
+        self._controller = guarded.controller
+        key = guarded.kind.key
+        self._attr_translation_key = f"{key}_limit"
         self._attr_unique_id = (
-            f"{coordinator.config_entry.entry_id}_{node.node_id}_co2_limit"
+            f"{coordinator.config_entry.entry_id}_{node.node_id}_{key}_limit"
         )
+        self._attr_native_max_value = guarded.kind.maximum
+        self._attr_native_min_value = guarded.kind.minimum
+        self._attr_native_step = guarded.kind.step
+        self._attr_native_unit_of_measurement = guarded.kind.unit
 
     async def async_added_to_hass(self) -> None:
         """Restore the last limit."""

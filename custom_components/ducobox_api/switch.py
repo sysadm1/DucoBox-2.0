@@ -11,8 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import DucoBoxConfigEntry
-from .co2_control import Co2Controller
-from .coordinator import DucoBoxCoordinator
+from .coordinator import DucoBoxCoordinator, GuardedLimit
 from .entity import DucoBoxEntity
 from .models import DucoBoxNode
 
@@ -22,31 +21,32 @@ async def async_setup_entry(
     entry: DucoBoxConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up a CO2 control switch for each valve with a CO2 sensor."""
+    """Set up a control switch for each guarded limit."""
     coordinator = entry.runtime_data.coordinator
     async_add_entities(
-        DucoBoxCo2ControlSwitch(coordinator, coordinator.data[node_id], controller)
-        for node_id, controller in coordinator.co2_controllers.items()
+        DucoBoxControlSwitch(coordinator, coordinator.data[g.node_id], g)
+        for g in coordinator.limits
     )
 
 
-class DucoBoxCo2ControlSwitch(DucoBoxEntity, SwitchEntity, RestoreEntity):
-    """Turn the CO2 limit of one valve on or off."""
+class DucoBoxControlSwitch(DucoBoxEntity, SwitchEntity, RestoreEntity):
+    """Turn the CO2 or humidity limit of one valve on or off."""
 
     _attr_entity_category = EntityCategory.CONFIG
-    _attr_translation_key = "co2_control"
 
     def __init__(
         self,
         coordinator: DucoBoxCoordinator,
         node: DucoBoxNode,
-        controller: Co2Controller,
+        guarded: GuardedLimit,
     ) -> None:
         """Initialize the switch."""
         super().__init__(coordinator, node)
-        self._controller = controller
+        self._controller = guarded.controller
+        key = guarded.kind.key
+        self._attr_translation_key = f"{key}_control"
         self._attr_unique_id = (
-            f"{coordinator.config_entry.entry_id}_{node.node_id}_co2_control"
+            f"{coordinator.config_entry.entry_id}_{node.node_id}_{key}_control"
         )
 
     async def async_added_to_hass(self) -> None:
@@ -63,7 +63,7 @@ class DucoBoxCo2ControlSwitch(DucoBoxEntity, SwitchEntity, RestoreEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Show whether the valve is currently boosted for CO2."""
+        """Show whether the valve is currently boosted for this limit."""
         return {"boosting": self._controller.active}
 
     async def async_turn_on(self, **kwargs: Any) -> None:  # noqa: ARG002
