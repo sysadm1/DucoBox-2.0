@@ -50,15 +50,15 @@ The following table lists entities supported by this integration for each node t
 
 DUCO's `DucoDevice API` v2.5 spec also documents dozens of other node types (IAV/EAV valve families, digital I/O, motor relays, Perilex, etc.) and zone-level endpoints (`/info/zones`, `/config/zones`) that this integration does not yet support. These weren't added speculatively since their exact data shape and behavior isn't confirmed against real hardware; [open an issue](https://github.com/sysadm1/DucoBox-2.0/issues) if you have one of these and want support added.
 
-### CO2 limit per valve
+### CO2 and humidity limit per valve
 
-The Connectivity Board API has no CO2 setpoint and no flow setpoint in m³/h or percent: the only writable ventilation value per node is its state. For every valve with a CO2 sensor, the integration therefore offers a limit that is guarded by Home Assistant:
+The Connectivity Board API has no CO2 or humidity setpoint and no flow setpoint in m³/h or percent: the only writable ventilation value per node is its state. For every valve with a CO2 or humidity sensor, the integration therefore offers a limit that is guarded by Home Assistant:
 
-- **CO2 Limit Control** (switch, off by default)
-- **CO2 Limit** (number, 450-2000 ppm, default 800)
-- **CO2 Limit Level** (select, `MAN1`, `MAN2` or `MAN3`, default `MAN3`)
+- **CO2 Limit Control** / **Humidity Limit Control** (switch, off by default)
+- **CO2 Limit** (number, 450-2000 ppm, default 800) / **Humidity Limit** (number, 40-95 %, default 80)
+- **CO2 Limit Level** / **Humidity Limit Level** (select, `MAN1`, `MAN2` or `MAN3`, default `MAN3`)
 
-When CO2 stays above the limit for two minutes while the valve is in `AUTO`, the valve is set to the chosen level. The box ends that level itself after about 15 minutes; it is renewed until CO2 is 75 ppm below the limit. A level chosen by hand is never overridden, and returning a valve to `AUTO` by hand pauses the control until CO2 has recovered. If Home Assistant stops, the box falls back to `AUTO` on its own. Control also stops when 50 or fewer API writes remain for the day.
+When the reading stays above the limit for two minutes while the valve is in `AUTO`, the valve is set to the chosen level. The box ends that level itself after about 15 minutes; it is renewed until the reading is 75 ppm (CO2) or 5 percentage points (humidity) below the limit. A level chosen by hand is never overridden, and returning a valve to `AUTO` by hand pauses the control until the reading has recovered. If Home Assistant stops, the box falls back to `AUTO` on its own. Control also stops when 50 or fewer API writes remain for the day.
 
 Outdoor air is roughly 420 ppm, so a limit near 500 ppm keeps a valve open most of the time in an occupied home.
 

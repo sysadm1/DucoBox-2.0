@@ -1,8 +1,9 @@
 """
-CO2 limit per valve.
+CO2 and humidity limits per valve.
 
-The Connectivity Board offers no CO2 setpoint, so Home Assistant watches the
-valve's CO2 reading and requests a manual level when it stays above the limit.
+The Connectivity Board offers no CO2 or humidity setpoint, so Home Assistant
+watches the valve's reading and requests a manual level when it stays above
+the limit.
 
 Only the timed MAN levels are used. They fall back to AUTO on the box itself
 after about 15 minutes, so a valve never stays open when Home Assistant stops.
@@ -10,17 +11,15 @@ after about 15 minutes, so a valve never stays open when Home Assistant stops.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-CO2_LEVELS = ["MAN1", "MAN2", "MAN3"]
+if TYPE_CHECKING:
+    from .models import DucoBoxNode
+
+LIMIT_LEVELS = ["MAN1", "MAN2", "MAN3"]
 DEFAULT_LEVEL = "MAN3"
-DEFAULT_LIMIT = 800
-MIN_LIMIT = 450
-MAX_LIMIT = 2000
-LIMIT_STEP = 10
-
-# Keep going until CO2 is this far below the limit, to avoid switching often.
-HYSTERESIS = 75
 # Seconds CO2 must stay above the limit. Ignores someone breathing on a sensor.
 CONFIRM_SECONDS = 120
 # Seconds to wait for a request to show up in the node's state.
@@ -31,13 +30,52 @@ EARLY_END_SECONDS = 60
 RESERVED_WRITES = 50
 
 
+@dataclass(frozen=True)
+class LimitKind:
+    """A reading that can be limited, with the range a user may choose."""
+
+    key: str
+    unit: str
+    default: int
+    minimum: int
+    maximum: int
+    step: int
+    # Keep going until the reading is this far below the limit.
+    hysteresis: int
+    reading: Callable[[DucoBoxNode], float | None]
+
+
+CO2 = LimitKind(
+    key="co2",
+    unit="ppm",
+    default=800,
+    minimum=450,
+    maximum=2000,
+    step=10,
+    hysteresis=75,
+    reading=lambda node: node.co2,
+)
+HUMIDITY = LimitKind(
+    key="humidity",
+    unit="%",
+    default=80,
+    minimum=40,
+    maximum=95,
+    step=1,
+    hysteresis=5,
+    reading=lambda node: node.rh,
+)
+LIMIT_KINDS = (CO2, HUMIDITY)
+
+
 @dataclass
-class Co2Controller:
+class LimitController:
     """Decide when one valve needs a higher level. Free of I/O, for testing."""
 
     enabled: bool = False
-    limit: int = DEFAULT_LIMIT
+    limit: int = CO2.default
     level: str = DEFAULT_LEVEL
+    hysteresis: int = CO2.hysteresis
 
     _requested: str | None = None
     _requested_at: float = 0.0
@@ -66,15 +104,15 @@ class Co2Controller:
         self,
         state: str | None,
         remaining: int | None,
-        co2: int | None,
+        value: float | None,
         now: float,
     ) -> str | None:
         """Return the ventilation state to request now, or None."""
-        if not self.enabled or state is None or co2 is None:
+        if not self.enabled or state is None or value is None:
             self._above_since = None
             return None
 
-        recovered = co2 <= self.limit - HYSTERESIS
+        recovered = value <= self.limit - self.hysteresis
         if recovered:
             self._paused = False
 
@@ -82,7 +120,7 @@ class Co2Controller:
             return self._decide_active(state, remaining, now, recovered=recovered)
 
         # Any state other than AUTO was chosen by a person: leave it alone.
-        if state != "AUTO" or self._paused or co2 <= self.limit:
+        if state != "AUTO" or self._paused or value <= self.limit:
             self._above_since = None
             return None
         if self._above_since is None:
@@ -108,7 +146,7 @@ class Co2Controller:
             if now - self._requested_at < SETTLE_SECONDS:
                 return None
         elif now < self._expected_end - EARLY_END_SECONDS:
-            # Someone set the valve back to AUTO; respect that until CO2 drops.
+            # Someone set the valve back to AUTO; respect that until it recovers.
             self.stop()
             self._paused = not recovered
             return None
