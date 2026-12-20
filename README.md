@@ -62,6 +62,14 @@ When the reading stays above the limit for two minutes while the valve is in `AU
 
 Outdoor air is roughly 420 ppm, so a limit near 500 ppm keeps a valve open most of the time in an occupied home.
 
+The box reports a level set by this integration exactly like one chosen with a wall control, the DUCO app or Home Assistant. A **Controlled By** sensor (enum) on every guarded valve, and on the wall controls associated with it, tells them apart:
+
+- `box`: the box regulates itself (`AUTO`, or the short-lived `AUT1`-`AUT3` it reports on its way back to `AUTO`)
+- `automation_co2` / `automation_humidity`: the current level was requested by the CO2 or humidity limit
+- `manual`: any other level, chosen by a person
+
+A level that is still running when Home Assistant restarts shows as `manual` until it ends, because the request is not kept across restarts. Setting `AUT1`-`AUT3` yourself does not raise the flow: on a DucoBox Focus (API 2.7) the box returns to `AUTO` within a minute, without a timer.
+
 Ventilation control selects are created dynamically for each node whose API advertises the `SetVentilationState` action.
 
 Any integer configuration value the board advertises with a `Min`/`Max`/`Inc` range is exposed as a writable `number` entity (e.g. time zone, DST, automatic reboot schedule, and any ranged per-node setting). LAN settings are excluded, since a bad write there can disconnect the board from Home Assistant. Board-level diagnostics (Wi-Fi signal strength, API write budget remaining, cloud registration) and ranged settings are polled hourly rather than on the 30-second node poll, since the board documents most of them as changing at most once a day.
