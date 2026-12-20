@@ -88,6 +88,11 @@ class LimitController:
         """Return whether the current level was requested by this controller."""
         return self._requested is not None
 
+    @property
+    def requested(self) -> str | None:
+        """Return the level this controller requested, if one is running."""
+        return self._requested
+
     def stop(self) -> None:
         """Forget the current request."""
         self._requested = None
@@ -162,3 +167,32 @@ class LimitController:
         self._expected_end = None
         self._above_since = None
         return self.level
+
+
+CONTROLLED_BY_BOX = "box"
+CONTROLLED_BY_MANUAL = "manual"
+CONTROLLED_BY_OPTIONS = [
+    CONTROLLED_BY_BOX,
+    *(f"automation_{kind.key}" for kind in LIMIT_KINDS),
+    CONTROLLED_BY_MANUAL,
+]
+
+
+def controlled_by(
+    state: str | None, requests: list[tuple[LimitKind, str | None]]
+) -> str | None:
+    """
+    Tell who chose the current ventilation state.
+
+    The box reports a level set by this integration and one set with a button
+    the same way, so the requests of the valve's controllers decide.
+    """
+    if state is None or state == "-":
+        return None
+    for kind, requested in requests:
+        if requested is not None and requested == state:
+            return f"automation_{kind.key}"
+    # AUTO, and the short-lived AUT1-AUT3 the box reports on its way back.
+    if state.startswith("AUT"):
+        return CONTROLLED_BY_BOX
+    return CONTROLLED_BY_MANUAL

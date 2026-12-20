@@ -28,6 +28,7 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.util.dt import UTC
 
 from . import DucoBoxConfigEntry
+from .co2_control import CONTROLLED_BY_OPTIONS
 from .const import (
     DUCOBOX_NODE_TYPE_BOX,
     DUCOBOX_NODE_TYPE_BSCO2,
@@ -429,7 +430,34 @@ async def async_setup_entry(
             or description.value_fn(options_coordinator.board_status) is not None
         )
 
+    # A valve with a guarded limit, and the controls that follow it.
+    entities.extend(
+        DucoBoxControlledBySensorEntity(coordinator, node)
+        for node in coordinator.data.values()
+        if coordinator.guarded_node_id(node) is not None
+    )
+
     async_add_entities(entities)
+
+
+class DucoBoxControlledBySensorEntity(DucoBoxEntity, SensorEntity):
+    """Who chose the current ventilation state: the box, a limit or a person."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = CONTROLLED_BY_OPTIONS
+    _attr_translation_key = "controlled_by"
+
+    def __init__(self, coordinator: DucoBoxCoordinator, node: DucoBoxNode) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, node)
+        self._attr_unique_id = (
+            f"{coordinator.config_entry.entry_id}_{node.node_id}_controlled_by"
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """Return who chose the current state."""
+        return self.coordinator.controlled_by(self._node_id)
 
 
 class DucoBoxSensorEntity(DucoBoxEntity, SensorEntity):

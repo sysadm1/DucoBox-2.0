@@ -183,6 +183,15 @@
             },
             "weather_wind_speed": {
                 "name": "Wind Speed"
+            },
+            "controlled_by": {
+                "name": "Controlled By",
+                "state": {
+                    "box": "Box (automatic)",
+                    "automation_co2": "Automation (CO2)",
+                    "automation_humidity": "Automation (humidity)",
+                    "manual": "Manual"
+                }
             }
         },
         "switch": {

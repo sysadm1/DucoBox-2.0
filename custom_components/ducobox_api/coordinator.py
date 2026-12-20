@@ -15,7 +15,13 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import DucoConnectivityBoardApi, DucoConnectivityBoardApiError
-from .co2_control import LIMIT_KINDS, RESERVED_WRITES, LimitController, LimitKind
+from .co2_control import (
+    LIMIT_KINDS,
+    RESERVED_WRITES,
+    LimitController,
+    LimitKind,
+    controlled_by,
+)
 from .models import DucoBoardStatus, DucoBoxInfo, DucoBoxNode, DucoNumericSetting
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,6 +116,28 @@ class DucoBoxCoordinator(DataUpdateCoordinator[dict[int, DucoBoxNode]]):
                 self.hass, self._async_run_co2_control, UPDATE_INTERVAL
             )
         )
+
+    def guarded_node_id(self, node: DucoBoxNode) -> int | None:
+        """Return the guarded valve a node follows: itself or its parent."""
+        guarded = {g.node_id for g in self.limits}
+        if node.node_id in guarded:
+            return node.node_id
+        if node.parent_node_id in guarded:
+            return node.parent_node_id
+        return None
+
+    def controlled_by(self, node_id: int) -> str | None:
+        """Tell who chose the current state of a guarded valve or its control."""
+        node = self.data.get(node_id)
+        if node is None:
+            return None
+        valve_id = self.guarded_node_id(node)
+        requests = [
+            (g.kind, g.controller.requested)
+            for g in self.limits
+            if g.node_id == valve_id
+        ]
+        return controlled_by(node.state, requests)
 
     async def _async_run_co2_control(self, _now: datetime) -> None:
         """Request a higher level for valves whose reading stays above a limit."""

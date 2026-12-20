@@ -6,7 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.ducobox_api.co2_control import CO2, HUMIDITY, LimitController
+from custom_components.ducobox_api.co2_control import (
+    CO2,
+    HUMIDITY,
+    LimitController,
+    LimitKind,
+    controlled_by,
+)
 
 POLL = 30
 RUN = 900
@@ -126,3 +132,41 @@ def test_kinds_read_their_own_sensor() -> None:
     node = SimpleNamespace(co2=900, rh=61.0)
     assert CO2.reading(node) == 900
     assert HUMIDITY.reading(node) == 61.0
+
+
+@pytest.mark.parametrize(
+    ("state", "requests", "expected"),
+    [
+        ("AUTO", [], "box"),
+        ("AUT3", [(CO2, None)], "box"),
+        ("MAN3", [(CO2, "MAN3")], "automation_co2"),
+        ("MAN3", [(CO2, None), (HUMIDITY, "MAN3")], "automation_humidity"),
+        # The request has not reached the box yet.
+        ("AUTO", [(CO2, "MAN3")], "box"),
+        # Someone picked another level while a request was running.
+        ("MAN2", [(CO2, "MAN3")], "manual"),
+        ("MAN3x2", [(CO2, "MAN3")], "manual"),
+        ("CNT1", [], "manual"),
+        ("EMPT", [(HUMIDITY, None)], "manual"),
+        (None, [(CO2, "MAN3")], None),
+        ("-", [], None),
+    ],
+)
+def test_controlled_by(
+    state: str | None,
+    requests: list[tuple[LimitKind, str | None]],
+    expected: str | None,
+) -> None:
+    """The requests of a valve's controllers tell automation from a person."""
+    assert controlled_by(state, requests) == expected
+
+
+def test_requested_follows_the_controller(controller: LimitController) -> None:
+    """The running request is exposed until the controller hands over."""
+    assert controller.requested is None
+    now = start(controller)
+    assert controller.requested == "MAN3"
+    # A person picks MAN1: the controller lets go.
+    assert controller.decide("MAN1", RUN, 600, now + POLL) is None
+    assert controller.requested is None
+    assert controlled_by("MAN1", [(CO2, controller.requested)]) == "manual"
